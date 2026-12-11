@@ -1,0 +1,20 @@
+mcp:
+  command: /home/a_nyone/apps/avito-mcp-server/.venv/bin/python
+  args:
+    - /home/a_nyone/apps/avito-mcp-server/avito_server.py
+
+  env:
+    AVITO_DATA_DIR: /home/a_nyone/apps/avito-mcp-server/avito-data
+    AVITO_CHROME_PATH: /home/a_nyone/.hermes/tools/chromium-1254/chrome-linux64/chrome
+    AVITO_HEADLESS: "true"
+
+search:
+  location: Москва
+  price_max: 5000
+  sort: date
+  limit: 10
+
+  queries:
+    - блок питания 650w
+    - блок питания 750w
+    - блок питания 850w
