@@ -1,10 +1,11 @@
 import sqlite3
 import json
 from pathlib import Path
-from datetime import datetime, UTC
+from datetime import datetime, UTC, timezone
 from typing import Literal
 
-from models import Listing, ListingDetails
+from ..analysis.models import ListingEvaluation, ProductResearch
+from ..listings.models import Listing, ListingDetails
 
 
 SCHEMA = """
@@ -64,6 +65,37 @@ CREATE TABLE IF NOT EXISTS enrichment_state (
 
     FOREIGN KEY (listing_id, enriched_listing_version)
         REFERENCES listing_versions(listing_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS product_research (
+    product_key TEXT PRIMARY KEY,
+    research_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS listing_evaluations (
+    listing_id TEXT NOT NULL,
+    listing_version INTEGER NOT NULL,
+    detail_version INTEGER NOT NULL,
+
+    product_key TEXT,
+    evaluation_json TEXT NOT NULL,
+    evaluated_at TEXT NOT NULL,
+
+    PRIMARY KEY (
+        listing_id,
+        listing_version,
+        detail_version
+    ),
+
+    FOREIGN KEY (listing_id, listing_version)
+        REFERENCES listing_versions(listing_id, version),
+
+    FOREIGN KEY (listing_id, detail_version)
+        REFERENCES listing_detail_versions(listing_id, version),
+
+    FOREIGN KEY (product_key)
+        REFERENCES product_research(product_key)
 );
 """
 
@@ -208,6 +240,25 @@ def get_latest_detail_version(
     ).fetchone()
 
 
+def get_latest_details(
+    db: sqlite3.Connection,
+    listing_id: str,
+) -> tuple[int, ListingDetails] | None:
+    row = get_latest_detail_version(db, listing_id)
+
+    if row is None:
+        return None
+
+    return row["version"], ListingDetails(
+        price=row["price"],
+        description=row["description"],
+        address=row["address"],
+        params=json.loads(row["params"]),
+        images=json.loads(row["images"]),
+        seller=json.loads(row["seller"]),
+    )
+
+
 def mark_enrichment_success(
     db: sqlite3.Connection,
     listing_id: str,
@@ -327,6 +378,161 @@ def save_listing_details(
     )
 
     return status
+
+
+def mark_enrichment_failure(
+    db: sqlite3.Connection,
+    listing_id: str,
+    attempted_at: datetime,
+    error: str,
+) -> None:
+
+    db.execute(
+        """
+        INSERT INTO enrichment_state (
+            listing_id,
+            last_attempt_at,
+            consecutive_failures,
+            last_error
+        )
+        VALUES (?, ?, 1, ?)
+
+        ON CONFLICT(listing_id) DO UPDATE SET
+            last_attempt_at = excluded.last_attempt_at,
+            consecutive_failures =
+                enrichment_state.consecutive_failures + 1,
+            last_error = excluded.last_error
+        """,
+        (
+            listing_id,
+            attempted_at.isoformat(),
+            error,
+        ),
+    )
+
+
+def save_product_research(
+    db: sqlite3.Connection,
+    research: ProductResearch,
+) -> None:
+    db.execute(
+        """
+        INSERT INTO product_research (
+            product_key,
+            research_json,
+            updated_at
+        )
+        VALUES (?, ?, ?)
+        ON CONFLICT(product_key) DO UPDATE SET
+            research_json = excluded.research_json,
+            updated_at = excluded.updated_at
+        """,
+        (
+            research.product_key,
+            research.model_dump_json(),
+            datetime.now(timezone.utc).isoformat(),
+        ),
+    )
+
+
+def get_product_research(
+    db: sqlite3.Connection,
+    product_key: str,
+) -> ProductResearch | None:
+    row = db.execute(
+        """
+        SELECT research_json
+        FROM product_research
+        WHERE product_key = ?
+        """,
+        (product_key,),
+    ).fetchone()
+
+    if row is None:
+        return None
+
+    return ProductResearch.model_validate_json(row[0])
+
+
+def save_listing_evaluation(
+    db: sqlite3.Connection,
+    evaluation: ListingEvaluation,
+) -> None:
+    db.execute(
+        """
+        INSERT INTO listing_evaluations (
+            listing_id,
+            listing_version,
+            detail_version,
+            product_key,
+            evaluation_json,
+            evaluated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?)
+
+        ON CONFLICT(
+            listing_id,
+            listing_version,
+            detail_version
+        ) DO UPDATE SET
+            product_key = excluded.product_key,
+            evaluation_json = excluded.evaluation_json,
+            evaluated_at = excluded.evaluated_at
+        """,
+        (
+            evaluation.listing_id,
+            evaluation.listing_version,
+            evaluation.detail_version,
+            evaluation.product_key,
+            evaluation.model_dump_json(),
+            datetime.now(timezone.utc).isoformat(),
+        ),
+    )
+
+
+def get_listing_evaluation(
+    db: sqlite3.Connection,
+    listing_id: str,
+    listing_version: int,
+    detail_version: int,
+) -> ListingEvaluation | None:
+    row = db.execute(
+        """
+        SELECT evaluation_json
+        FROM listing_evaluations
+        WHERE listing_id = ?
+          AND listing_version = ?
+          AND detail_version = ?
+        """,
+        (
+            listing_id,
+            listing_version,
+            detail_version,
+        ),
+    ).fetchone()
+
+    if row is None:
+        return None
+
+    return ListingEvaluation.model_validate_json(row[0])
+
+
+def has_listing_evaluation(
+    db: sqlite3.Connection,
+    listing_id: str,
+    listing_version: int,
+    detail_version: int,
+) -> bool:
+    return db.execute(
+        """
+        SELECT 1
+        FROM listing_evaluations
+        WHERE listing_id = ?
+          AND listing_version = ?
+          AND detail_version = ?
+        """,
+        (listing_id, listing_version, detail_version),
+    ).fetchone() is not None
 
 
 def init_db(path: Path) -> sqlite3.Connection:

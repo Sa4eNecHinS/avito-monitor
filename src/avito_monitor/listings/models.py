@@ -1,3 +1,5 @@
+"""Validated listing summaries and details."""
+
 from pydantic import BaseModel, Field, field_validator
 
 

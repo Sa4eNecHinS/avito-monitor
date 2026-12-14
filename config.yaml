@@ -18,3 +18,13 @@ search:
     - блок питания 650w
     - блок питания 750w
     - блок питания 850w
+
+
+enrichment:
+  ttl_hours: 24
+  retry_minutes: 30
+  max_requests_per_run: 10
+
+
+filters:
+  min_power_w: 650

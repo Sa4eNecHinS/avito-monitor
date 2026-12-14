@@ -29,6 +29,13 @@ class EnrichmentConfig(BaseModel):
 
     ttl_hours: int = Field(default=24, gt=0)
     retry_minutes: int = Field(default=30, gt=0)
+    max_requests_per_run: int = Field(default=10, gt=0)
+
+
+class FilterConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    min_power_w: int = Field(gt=0)
 
 
 class AppConfig(BaseModel):
@@ -37,6 +44,7 @@ class AppConfig(BaseModel):
     mcp: MCPConfig
     search: SearchConfig
     enrichment: EnrichmentConfig = Field(default_factory=EnrichmentConfig)
+    filters: FilterConfig
 
 
 def load_config(path: Path) -> AppConfig:

@@ -1,5 +1,8 @@
+<<<<<<< HEAD
 /data/
 
+=======
+>>>>>>> 7c0fe49d30d0e3428e0c791d868dab3f1da83bb505a9f8e7df19fc8973cc0af1
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]

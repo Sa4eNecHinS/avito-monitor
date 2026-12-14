@@ -1,7 +1,12 @@
 import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
-from mcp import ClientSession
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+from ..config import MCPConfig
 
 
 class AvitoMCPClient:
@@ -67,3 +72,16 @@ class AvitoMCPClient:
             "avito_get_item_details",
             {"url": url},
         )
+
+
+@asynccontextmanager
+async def connect_mcp(config: MCPConfig) -> AsyncIterator[AvitoMCPClient]:
+    server_params = StdioServerParameters(
+        command=config.command,
+        args=config.args,
+        env=config.env,
+    )
+    async with stdio_client(server_params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            yield AvitoMCPClient(session)
